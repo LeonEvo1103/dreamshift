@@ -17,31 +17,34 @@ final class NewChatDraftUITests: XCTestCase {
         let box = app.descendants(matching: .any).matching(NSPredicate(format: "value == %@", words)).firstMatch
         XCTAssertTrue(box.waitForExistence(timeout: 30), "New chat opened with the waiting draft")
 
-        // "Runs on" pushes its list over the form; a pick there goes back to the form.
-        let runsOn = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Runs on")).firstMatch
+        // "Runs on" pushes its list over the form; a pick there goes back to the form. Found by id: the rows' labels
+        // are the whole PlaceRowLabel (name, memory, chats), and the element types differ between iOS versions.
+        let runsOn = app.descendants(matching: .any).matching(NSPredicate(format: "identifier == 'newchat-runs-on' OR label BEGINSWITH 'Runs on'")).firstMatch
+        let build = app.descendants(matching: .any).matching(NSPredicate(format: "identifier == 'place-build' OR label BEGINSWITH 'Build server'")).firstMatch
         // The last row, under the keyboard: a swipe up closes it (the form dismisses it interactively) and scrolls there.
         reveal(runsOn, in: app)
-        XCTAssertTrue(runsOn.isHittable, "Runs on row")
+        XCTAssertTrue(runsOn.exists && runsOn.isHittable, "Runs on row. Screen: \(app.debugDescription)")
+        // A tap while the keyboard still goes away can be lost: tap again until the list is pushed.
         runsOn.tap()
-        // A row's label is the whole PlaceRowLabel ("Build server, 29 GB, 0").
-        let build = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Build server")).firstMatch
-        XCTAssertTrue(build.waitForExistence(timeout: 10), "the place list")
+        for _ in 0 ..< 2 where !build.waitForExistence(timeout: 5) { if runsOn.exists && runsOn.isHittable { runsOn.tap() } }
+        XCTAssertTrue(build.waitForExistence(timeout: 5), "the place list. Screen: \(app.debugDescription)")
         build.tap()
-        XCTAssertTrue(app.buttons["Cancel"].waitForExistence(timeout: 10), "back on New chat")
+        XCTAssertTrue(app.buttons["Cancel"].waitForExistence(timeout: 10), "back on New chat. Screen: \(app.debugDescription)")
         XCTAssertTrue(box.exists, "the draft is still in the box")
         // One draft only: none went back to Waiting while the list was pushed.
         XCTAssertFalse(app.staticTexts["Send or clear this draft, then reopen New chat to recover the previous one."].exists)
 
         app.buttons["Cancel"].tap()
         let newChat = app.buttons["New chat"].firstMatch
-        XCTAssertTrue(newChat.waitForExistence(timeout: 10), "the list's New chat")
+        XCTAssertTrue(newChat.waitForExistence(timeout: 10), "the list's New chat. Screen: \(app.debugDescription)")
         newChat.tap()
 
         XCTAssertTrue(box.waitForExistence(timeout: 15), "the draft came back")
-        let picked = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@ AND (label CONTAINS %@ OR value CONTAINS %@)", "Runs on", "Build server", "Build server")).firstMatch
+        // Only the Runs on row names a place on the form: its value (or label, by iOS version) is the picked one.
+        let picked = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'Build server' OR value CONTAINS 'Build server'")).firstMatch
         _ = runsOn.waitForExistence(timeout: 15)
-        reveal(picked, in: app)
-        XCTAssertTrue(picked.exists, "it kept the place picked under Runs on")
+        reveal(runsOn, in: app)
+        XCTAssertTrue(picked.waitForExistence(timeout: 10), "it kept the place picked under Runs on. Screen: \(app.debugDescription)")
     }
 
     private func reveal(_ e: XCUIElement, in app: XCUIApplication) {
