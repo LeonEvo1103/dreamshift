@@ -188,3 +188,12 @@ test('a version of another process or a bad one asks for a reload', () => {
     assert.ok('reset' in store.eventsSince(id, bad), bad);
   }
 });
+
+test('eventBefore: the visible event before one, without a copy of the chat', () => {
+  const t = store.createTask({ prompt: 'p', cwd: dir, model: 'm' });
+  const a = say(t.id, 'a');
+  store.patchEvent(t.id, say(t.id, 'rewound').id, { hidden: 'rewound' });
+  const retry = store.addEvent(t.id, { kind: 'status', text: 'Trying again in 30 s (2/3).' });
+  assert.equal(store.eventBefore(t.id, retry.id)?.id, a.id, 'skips the hidden one');
+  assert.equal(store.eventBefore(t.id, a.id), undefined, 'the first has none');
+});
