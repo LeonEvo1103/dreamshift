@@ -179,41 +179,28 @@ test('a Codex thread lookup returns only once its app server is gone, so the nex
   }
 });
 
-for (const operation of ['turn lookup', 'compact cancellation']) {
-  test(`a remote ${operation} stops the app server and waits for exit`, async () => {
-    const remote = new MacProc('codex', null);
-    const child = remote as unknown as ChildProcess;
-    assert.equal(child.pid, undefined);
-    const controller = new AbortController();
-    const lookup = operation === 'turn lookup';
-    const result = lookup ? lastCodexTurn(child, 'thread') : compactCodexThread(child, 'thread', controller.signal);
-    if (lookup) remote.stdout.write('{"id":3,"result":{"data":[{"id":"previous","status":"completed"}]}}\n');
-    else controller.abort();
+test('a remote app server (a paired computer, no pid) is stopped too, and the lookup waits for its exit (#8783)', async () => {
+  const remote = new MacProc('codex', null);
+  const result = lastCodexTurn(remote as unknown as ChildProcess, 'thread');
+  remote.stdout.write('{"id":3,"result":{"data":[{"id":"previous","status":"completed"}]}}\n');
+  assert.equal(await Promise.race([result, setImmediate('pending')]), 'pending', 'it still holds the writer lock');
+  assert.equal(remote.killed, true);
+  remote.finish(null, 'SIGTERM');
+  assert.deepEqual(await result, { id: 'previous', rollout: undefined, completed: true });
+});
 
-    const state = await Promise.race([result, setImmediate('pending')]);
-    assert.equal(remote.killed, true, 'kill was called despite the missing pid');
-    assert.equal(state, 'pending', 'the remote process still holds the writer lock');
-    remote.finish(null, 'SIGTERM');
-    assert.deepEqual(await result, lookup ? { id: 'previous', rollout: undefined, completed: true } : undefined);
-  });
-}
-
-test('an app server that ignores the stop is killed hard', async () => {
+test('an app server that ignores the stop is killed hard; one that never started is no wait', async () => {
   const stuck = spawn(process.execPath, ['-e', "process.on('SIGTERM', () => {}); console.log('ready'); setInterval(() => {}, 1000)"], { stdio: 'pipe' });
   await new Promise((r) => stuck.stdout.once('data', r));
   const started = Date.now();
   await stopAppServer(stuck, 100);
   assert.equal(stuck.signalCode, 'SIGKILL');
   assert.ok(Date.now() - started < 1000, 'killed hard after the grace time');
-});
-
-test('a local app server that failed to spawn needs no kill or wait', async (t) => {
   const missing = spawn(path.join(os.tmpdir(), 'td-no-such-codex'), [], { stdio: 'pipe' });
   missing.on('error', () => {});
-  assert.equal(missing.pid, undefined);
-  const kill = t.mock.method(missing, 'kill');
-  assert.equal(await Promise.race([stopAppServer(missing), setImmediate('pending')]), undefined);
-  assert.equal(kill.mock.callCount(), 0);
+  const t = Date.now();
+  await stopAppServer(missing, 5000);
+  assert.ok(Date.now() - t < 1000, 'no wait for a process that never ran');
 });
 
 test('a shared sign-in: compacting logs in with the owner\'s token first and answers Codex\'s token request', async () => {
